@@ -15,11 +15,11 @@ export function feedHealth(feed, now = Date.now()) {
 }
 
 export function dashboardStatus(socketConnected, socketHasSnapshot, swimConnected, feedsNeedingAttention) {
-    if (!socketConnected) return { label: 'Dashboard offline', level: 'offline' }
-    if (!socketHasSnapshot) return { label: 'Loading feeds', level: 'waiting' }
-    if (feedsNeedingAttention) return { label: 'Sources need attention', level: 'attention' }
-    if (!swimConnected) return { label: 'SWIM unavailable', level: 'attention' }
-    return { label: 'Feeds current', level: 'current' }
+    if (!socketConnected) return { label: 'OFFLINE', level: 'offline' }
+    if (!socketHasSnapshot) return { label: 'LOADING', level: 'waiting' }
+    if (feedsNeedingAttention) return { label: 'ATTENTION', level: 'attention' }
+    if (!swimConnected) return { label: 'ATTENTION', level: 'attention' }
+    return { label: 'LIVE', level: 'current' }
 }
 
 export function compactRetrievalTime(iso, now = Date.now()) {

@@ -16,11 +16,11 @@ test('feed status ages without a new snapshot and uses the oldest source', () =>
 })
 
 test('header distinguishes disconnected dashboard, loading, feed failures and SWIM failures', () => {
-    assert.equal(dashboardStatus(false, false, false, 5).label, 'Dashboard offline')
-    assert.equal(dashboardStatus(true, false, false, 5).label, 'Loading feeds')
-    assert.equal(dashboardStatus(true, true, true, 1).label, 'Sources need attention')
-    assert.equal(dashboardStatus(true, true, false, 0).label, 'SWIM unavailable')
-    assert.equal(dashboardStatus(true, true, true, 0).label, 'Feeds current')
+    assert.deepEqual(dashboardStatus(false, false, false, 5), { label: 'OFFLINE', level: 'offline' })
+    assert.deepEqual(dashboardStatus(true, false, false, 5), { label: 'LOADING', level: 'waiting' })
+    assert.deepEqual(dashboardStatus(true, true, true, 1), { label: 'ATTENTION', level: 'attention' })
+    assert.deepEqual(dashboardStatus(true, true, false, 0), { label: 'ATTENTION', level: 'attention' })
+    assert.deepEqual(dashboardStatus(true, true, true, 0), { label: 'LIVE', level: 'current' })
 })
 
 test('retrieval times stay compact without hiding an older date', () => {

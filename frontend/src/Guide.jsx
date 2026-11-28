@@ -1,7 +1,7 @@
 const GUIDE_SECTIONS = [
     {
         title: 'Start with the headline',
-        text: 'The dashboard shows active and upcoming traffic management restrictions across the national airspace system. Summary cards show nationwide counts: active route closures and MIT/MINIT restrictions, and route advisories of all types. These counts do not change with your search.',
+        text: 'The dashboard shows active and upcoming traffic management restrictions across the national airspace system. Overview counts are nationwide: active restrictions include route closures and MIT/MINIT, while active reroutes include all current route advisories, including FCAs. These counts do not change with your search.',
     },
     {
         title: 'Search by airport or facility',
@@ -40,7 +40,7 @@ export default function Guide({ onBack }) {
 
             <header className="guide-hero">
                 <p className="guide-hero__kicker">A quick orientation</p>
-                <h2>Make sense of the airspace picture.</h2>
+                <h1>Make sense of the airspace picture.</h1>
                 <p>In Trail turns live FAA traffic measures into a concise view of what is active, what is coming, and where operations may be affected.</p>
             </header>
 

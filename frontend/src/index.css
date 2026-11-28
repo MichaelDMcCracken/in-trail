@@ -146,7 +146,7 @@ button, input { font: inherit; }
   text-transform: uppercase;
 }
 
-.guide-hero h2 {
+.guide-hero h1 {
   margin: 0;
   color: #f3f6f5;
   font-size: clamp(34px, 5vw, 58px);
@@ -307,29 +307,15 @@ button, input { font: inherit; }
   min-height: 76px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 20px;
 }
 
-.brand-lockup, .group-card__header, .group-card__title, .group-card__counts, .search-box {
+.group-card__header, .group-card__title, .group-card__counts, .search-box {
   display: flex;
   align-items: center;
 }
 
-.brand-lockup { gap: 11px; }
-.brand-mark {
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  color: #091116;
-  background: #e7b75b;
-  border-radius: 9px;
-  font-size: 19px;
-  transform: rotate(-8deg);
-}
-.brand-lockup h1 { margin: 0; color: #f3f6f5; font-size: 18px; line-height: 1; letter-spacing: .02em; }
-.brand-lockup p { margin: 5px 0 0; color: #78909a; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
 .eyebrow { color: #78909a; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; }
 .header-status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 0; border: 0; background: transparent; color: #e7b75b; font-size: 12px; text-align: left; cursor: pointer; }
 .header-status:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -341,7 +327,7 @@ button, input { font: inherit; }
 .dashboard { padding: 34px 0 64px; }
 .intro { display: flex; align-items: end; justify-content: space-between; gap: 30px; margin-bottom: 22px; }
 .eyebrow { margin: 0 0 8px; color: #e7b75b; font: 700 11px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .15em; text-transform: uppercase; }
-.intro h2 { max-width: 550px; margin: 0; color: #f3f6f5; font-size: clamp(30px, 4vw, 40px); font-weight: 700; letter-spacing: -.03em; line-height: 1.1; }
+.intro h1 { max-width: 550px; margin: 0; color: #f3f6f5; font-size: clamp(30px, 4vw, 40px); font-weight: 700; letter-spacing: -.03em; line-height: 1.1; }
 .intro__copy { max-width: 600px; margin: 8px 0 0; color: #98acb1; font-size: 14px; line-height: 1.5; }
 .feed-dialog { position: fixed; inset: 0; width: min(560px, calc(100% - 32px)); max-height: min(80vh, 700px); margin: auto; padding: 20px; border: 1px solid #304850; border-radius: 10px; background: #0e1b21; color: #e7edf2; }
 .feed-dialog::backdrop { background: rgba(0, 0, 0, .65); }
@@ -589,7 +575,7 @@ button, input { font: inherit; }
 [data-theme="day"] .guide-back { color: #7a5a0a; }
 [data-theme="day"] .guide-back:hover, [data-theme="day"] .guide-back:focus-visible { color: #0f2027; }
 [data-theme="day"] .guide-hero__kicker { color: #1a7875; }
-[data-theme="day"] .guide-hero h2 { color: #0f2027; }
+[data-theme="day"] .guide-hero h1 { color: #0f2027; }
 [data-theme="day"] .guide-hero p:last-child { color: #4a6875; }
 [data-theme="day"] .guide-section { border-top-color: #c0ced4; }
 [data-theme="day"] .guide-section h3 { color: #0f2027; }
@@ -610,9 +596,6 @@ button, input { font: inherit; }
   border-bottom-color: #c0ced4;
   background: rgba(237, 241, 243, .96);
 }
-[data-theme="day"] .brand-mark { color: #edf1f3; background: #7a5a0a; }
-[data-theme="day"] .brand-lockup h1 { color: #0f2027; }
-[data-theme="day"] .brand-lockup p { color: #4a6875; }
 [data-theme="day"] .header-status { color: #7a5a0a; }
 [data-theme="day"] .header-status--current { color: #1a6a40; }
 [data-theme="day"] .header-status--offline { color: #b0302a; }
@@ -621,7 +604,7 @@ button, input { font: inherit; }
 [data-theme="day"] .feed-dialog__close:hover { background: #e4eaed; }
 
 [data-theme="day"] .eyebrow { color: #7a5a0a; }
-[data-theme="day"] .intro h2 { color: #0f2027; }
+[data-theme="day"] .intro h1 { color: #0f2027; }
 [data-theme="day"] .intro__copy { color: #4a6875; }
 [data-theme="day"] .feed-status__item { color: #0f2027; }
 [data-theme="day"] .feed-status__note, [data-theme="day"] .feed-status__time, [data-theme="day"] .feed-status__source, [data-theme="day"] .feed-status__chevron { color: #3a5c6a; }
@@ -782,7 +765,7 @@ button, input { font: inherit; }
   .guide-page { width: min(100% - 28px, 960px); padding: 30px 0 56px; }
   .guide-page__topline { align-items: flex-start; flex-direction: column-reverse; gap: 14px; }
   .guide-hero { padding: 46px 0 44px; }
-  .guide-hero h2 { font-size: 40px; }
+  .guide-hero h1 { font-size: 40px; }
   .guide-hero p:last-child { font-size: 14px; }
   .guide-steps, .guide-terms { grid-template-columns: 1fr; }
   .guide-step { min-height: 0; padding: 18px; }

@@ -786,10 +786,10 @@ function FeedStatus({ entries, swimStatusKnown, swimConnected, hasSnapshot, now 
     return (
         <div className="feed-status">
             <div className="feed-status__body">
-                {!swimStatusKnown && <p className="feed-status__note">{hasSnapshot ? 'Dashboard disconnected or reconnecting; showing last known feed status and data.' : 'Waiting for a dashboard snapshot.'}</p>}
-                {swimStatusKnown && !swimConnected && <p className="feed-status__note feed-status__warning">SWIM is disconnected; stream updates are unavailable.</p>}
-                <p className="feed-status__note">Stale after 10 minutes or a failed refresh. Times are last successful retrievals.</p>
-                <p className="feed-status__note">SWIM is event-driven; its connection does not guarantee current or complete data.</p>
+                {!swimStatusKnown && <p className="feed-status__note">{hasSnapshot ? 'Disconnected; showing last known data and status.' : 'Waiting for data.'}</p>}
+                {swimStatusKnown && !swimConnected && <p className="feed-status__note feed-status__warning">SWIM disconnected; live updates unavailable.</p>}
+                <p className="feed-status__note">Feeds are stale if a source is 10 minutes old or a refresh fails. Times show the oldest source retrieval.</p>
+                <p className="feed-status__note">SWIM is event-driven; a connection does not guarantee current or complete data.</p>
                 <ul className="feed-status__list">
                     {entries.map(({ name, label, feed, health }) => (
                         <li key={name}>
@@ -996,14 +996,7 @@ export default function App() {
             {/* Header */}
             <header className="topbar">
                 <div className="topbar__inner">
-                    <div className="brand-lockup">
-                        <div className="brand-mark">✈</div>
-                        <div>
-                            <h1>In Trail</h1>
-                            <p>National airspace watch</p>
-                        </div>
-                    </div>
-                    <button className={`header-status header-status--${status.level}`} type="button" aria-haspopup="dialog" aria-controls="feed-status-dialog" onClick={() => feedDialogRef.current?.showModal()}>
+                    <button className={`header-status header-status--${status.level}`} type="button" aria-label={`Data status: ${status.label}`} aria-haspopup="dialog" aria-controls="feed-status-dialog" onClick={() => feedDialogRef.current?.showModal()}>
                         <span className="header-status__dot" aria-hidden="true" />
                         {status.label}
                     </button>
@@ -1017,8 +1010,8 @@ export default function App() {
                 }
             }}>
                 <div className="feed-dialog__heading">
-                    <h2 id="feed-status-heading">FAA feed status</h2>
-                    <form method="dialog"><button className="feed-dialog__close" type="submit" aria-label="Close feed status" autoFocus>×</button></form>
+                    <h2 id="feed-status-heading">Data Status</h2>
+                    <form method="dialog"><button className="feed-dialog__close" type="submit" aria-label="Close data status" autoFocus>×</button></form>
                 </div>
                 <FeedStatus entries={feedEntries} swimStatusKnown={swimStatusKnown} swimConnected={swimConnected} hasSnapshot={hasSnapshot} now={now} />
             </dialog>
@@ -1027,8 +1020,8 @@ export default function App() {
                 <section className="intro">
                     <div>
                         <p className="eyebrow">FAA AIRSPACE DATA</p>
-                        <h2>Airspace, at a glance.</h2>
-                        <p className="intro__copy">Active and upcoming traffic management restrictions across the national airspace system.</p>
+                        <h1>In Trail</h1>
+                        <p className="intro__copy">FAA airport delays, route advisories, and active or proposed traffic restrictions.</p>
                     </div>
                 </section>
                 {/* Search */}
@@ -1040,17 +1033,17 @@ export default function App() {
 
                 {/* Summary bar */}
                 {(displayedRestrictions.length > 0 || reroutes.length > 0 || hasClosures) && (
-                    <section className="summary" aria-label="Nationwide overview">
-                        <p className="summary__heading">Nationwide overview</p>
+                    <section className="summary" aria-label="Overview">
+                        <p className="summary__heading">Overview</p>
                         <div className="summary-grid">
                             <div className="stat-card">
                                 <strong>{totalActive}</strong>
-                                <span className="stat-card__label">Active route closures &amp; MIT/MINIT</span>
+                                <span className="stat-card__label">Active restrictions</span>
                             </div>
                             {reroutes.length > 0 && (
                                 <div className="stat-card">
                                     <strong>{reroutes.length}</strong>
-                                    <span className="stat-card__label">Route advisories</span>
+                                    <span className="stat-card__label">Active reroutes</span>
                                 </div>
                             )}
                             {hasClosures && (
