@@ -12,6 +12,10 @@ const GUIDE_SECTIONS = [
         text: 'ACTIVE measures are currently in effect. PROPOSED measures are planned or pending. Time displays use UTC with a Z suffix, and the relative time makes it easier to see how long a measure has left.',
     },
     {
+        title: 'Check feed freshness',
+        text: 'Select the status in the header to see the feed list. A feed is stale after 10 minutes or a failed refresh; missing means no complete result is available. Select a feed to see its sources and FAA update times, when supplied, separately from retrieval times. The dashboard connection and SWIM connection do not guarantee feed freshness.',
+    },
+    {
         title: 'Open the details you need',
         text: 'Select a section header to expand or collapse a group. Reroutes open to show the affected area, requirement, facilities, and route details. Hover or focus a facility code for its full name.',
     },
@@ -75,7 +79,7 @@ export default function Guide({ onBack }) {
 
             <section className="guide-note" aria-label="Data note">
                 <span className="guide-note__mark" aria-hidden="true">i</span>
-                <p>Data comes from the FAA SWIM and TFDM feeds. In Trail is an information display, not an operational clearance or substitute for official FAA advisories.</p>
+                <p>Data comes from FAA SWIM/TFDM and FAA NAS and advisory sources. Last-good data can be stale, and SWIM is event-driven without a known heartbeat. In Trail is an information display, not an operational clearance or substitute for official FAA advisories.</p>
             </section>
         </main>
     )

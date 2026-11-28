@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { ARTCC_NAMES, TRACON_NAMES, FACILITY_NAMES, CONTROL_FACILITY_NAMES } from './facilityNames'
 import Guide from './Guide'
+import { FEED_LABELS, feedHealth, dashboardStatus, compactRetrievalTime } from './feedStatus'
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -31,13 +32,6 @@ function fmtRelative(iso) {
     if (diff < 0) return hrs > 0 ? `-${hrs}h${m}m` : `-${mins}m`
     return hrs > 0 ? `+${hrs}h${m}m` : `+${mins}m`
 }
-
-const ALL_CLEAR_QUIPS = [
-    'clear skies ahead',
-    'smooth sailing out there',
-    'nothing but blue skies',
-    'all quiet on the airspace front',
-]
 
 const AIRPORT_ARTCCS = {
     KADW: ['ZDC'], KATL: ['ZTL'], KBOS: ['ZBW'], KBWI: ['ZDC'], KCAE: ['ZJX'],
@@ -462,7 +456,7 @@ function AirportDelays({ operations, autoExpand, query }) {
         <section ref={sectionRef} className="group-card airport-operations-card">
             <button className="group-card__header airport-operations-card__header" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>
                 <h2 className="group-card__title"><span className="group-card__icon">◉</span><span>Airport Delays</span></h2>
-                <span className="airport-operations-card__meta">FAA NAS status · posted live data</span>
+                <span className="airport-operations-card__meta">FAA NAS status · airport events</span>
                 <span className="collapse-chevron" aria-hidden="true">{collapsed ? '+' : '−'}</span>
             </button>
             {!collapsed && <div className="airport-operations">
@@ -779,17 +773,10 @@ function OperationsPlan({ plan, autoExpand }) {
     )
 }
 
-function SiteFooter({ connected, onOpenGuide, dayMode, onToggleDayMode, themeOverride, onResetTheme }) {
+function SiteFooter({ onOpenGuide, dayMode, onToggleDayMode, themeOverride, onResetTheme }) {
     return (
         <footer className="site-footer">
             <div className="site-footer__inner">
-                <div className="site-footer__meta">
-                    <div className={`connection ${connected ? 'connection--live' : 'connection--offline'}`}>
-                        <span className="connection__dot" />
-                        <span>{connected ? 'LIVE' : 'OFFLINE'}</span>
-                    </div>
-                </div>
-
                 <div className="site-footer__links" aria-label="Footer links and data sources">
                     <span>© 2026 In Trail</span>
                     <span className="site-footer__separator">•</span>
@@ -823,10 +810,62 @@ function isDaytime() {
     return hour >= 6 && hour < 20
 }
 
+function formatRetrieval(iso) {
+    if (!iso || !Number.isFinite(Date.parse(iso))) return 'Not yet retrieved'
+    return new Date(iso).toLocaleString('en-GB', {
+        timeZone: 'UTC', year: 'numeric', month: 'short', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hour12: false,
+    }) + ' UTC'
+}
+
+function FeedStatus({ entries, swimStatusKnown, swimConnected, hasSnapshot, now }) {
+    return (
+        <div className="feed-status">
+            <div className="feed-status__body">
+                {!swimStatusKnown && <p className="feed-status__note">{hasSnapshot ? 'Dashboard disconnected or reconnecting; showing last known feed status and data.' : 'Waiting for a dashboard snapshot.'}</p>}
+                {swimStatusKnown && !swimConnected && <p className="feed-status__note feed-status__warning">SWIM is disconnected; stream updates are unavailable.</p>}
+                <p className="feed-status__note">Stale after 10 minutes or a failed refresh. Times are last successful retrievals.</p>
+                <p className="feed-status__note">SWIM is event-driven; its connection does not guarantee current or complete data.</p>
+                <ul className="feed-status__list">
+                    {entries.map(({ name, label, feed, health }) => (
+                        <li key={name}>
+                            <details className="feed-status__details">
+                                <summary>
+                                    <span className={`feed-status__dot feed-status__dot--${health}`} aria-hidden="true" />
+                                    <span className="feed-status__item">
+                                        <strong>{label}</strong>
+                                        <span className="feed-status__health">Status: {health === 'unavailable' ? 'missing' : health}.</span>
+                                        <span className="feed-status__time" title={`Last retrieved: ${formatRetrieval(feed?.lastSuccessAt)}`}>{compactRetrievalTime(feed?.lastSuccessAt, now)}</span>
+                                        {feed?.lastError != null && <span className="feed-status__failure">Refresh failed{feed.lastSuccessAt ? '; showing last-good data.' : '.'}</span>}
+                                    </span>
+                                    <span className="feed-status__chevron" aria-hidden="true">›</span>
+                                </summary>
+                                <div className="feed-status__source">
+                                    {feed?.sources?.length ? feed.sources.map(source => (
+                                        <div key={source.id}>
+                                            <a href={source.url} target="_blank" rel="noreferrer">{source.label}</a>
+                                            {' · '}Retrieved: {formatRetrieval(source.retrievedAt)}
+                                            {source.sourceUpdatedAt && <> · {source.sourceUpdateLabel || 'FAA update'}: {source.sourceUpdatedAt}</>}
+                                        </div>
+                                    )) : 'Source details not yet available.'}
+                                </div>
+                            </details>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        </div>
+    )
+}
+
 export default function App() {
     const [showGuide, setShowGuide] = useState(false)
-    const [connected, setConnected] = useState(false)
-    const [lastUpdated, setLastUpdated] = useState(null)
+    const [socketConnected, setSocketConnected] = useState(false)
+    const [swimConnected, setSwimConnected] = useState(false)
+    const [hasSnapshot, setHasSnapshot] = useState(false)
+    const [socketHasSnapshot, setSocketHasSnapshot] = useState(false)
+    const [feedStatus, setFeedStatus] = useState({})
+    const [now, setNow] = useState(Date.now)
     const [restrictions, setRestrictions] = useState([])
     const [runwayClosures, setRunwayClosures] = useState({})
     const [reroutes, setReroutes] = useState([])
@@ -851,8 +890,10 @@ export default function App() {
     const wsRef = useRef(null)
     const searchRef = useRef(null)
     const closuresSectionRef = useRef(null)
+    const feedDialogRef = useRef(null)
 
     const dayMode = themeOverride !== null ? themeOverride === 'day' : autoDay
+    const swimStatusKnown = socketConnected && socketHasSnapshot
 
     // Apply theme to <html> whenever it changes
     useEffect(() => {
@@ -866,6 +907,11 @@ export default function App() {
     // Re-check time-of-day every minute so the theme switches automatically
     useEffect(() => {
         const id = setInterval(() => setAutoDay(isDaytime()), 60_000)
+        return () => clearInterval(id)
+    }, [])
+
+    useEffect(() => {
+        const id = setInterval(() => setNow(Date.now()), 10_000)
         return () => clearInterval(id)
     }, [])
 
@@ -883,33 +929,46 @@ export default function App() {
     }
 
     useEffect(() => {
+        let disposed = false
+        let reconnectTimer
         function connect() {
             const backendUrl = import.meta.env.VITE_BACKEND_URL || `http://${window.location.hostname}:3001`
             const wsUrl = backendUrl.replace(/^http/, 'ws')
             const ws = new WebSocket(wsUrl)
             wsRef.current = ws
-            ws.onopen = () => setConnected(true)
+            ws.onopen = () => {
+                setSocketHasSnapshot(false)
+                setSocketConnected(true)
+            }
             ws.onclose = () => {
-                setConnected(false)
-                setTimeout(connect, 3000)
+                setSocketConnected(false)
+                setSocketHasSnapshot(false)
+                if (!disposed) reconnectTimer = setTimeout(connect, 3000)
             }
             ws.onmessage = (e) => {
                 const { event, data } = JSON.parse(e.data)
                 if (event === 'snapshot' || event === 'update') {
-                    setConnected(data.connected)
-                    setLastUpdated(data.lastUpdated)
+                    setSwimConnected(data.connected)
+                    setHasSnapshot(true)
+                    setSocketHasSnapshot(true)
+                    setFeedStatus(data.feedStatus || {})
+                    setNow(Date.now())
                     setRestrictions(data.restrictions || [])
                     setRunwayClosures(data.runwayClosures || {})
                     setReroutes(data.reroutes || [])
                     setOpsPlan(data.opsPlan || null)
                     setAirportOperations(data.airportOperations || null)
                 } else if (event === 'status') {
-                    setConnected(data.connected)
+                    setSwimConnected(data.connected)
                 }
             }
         }
         connect()
-        return () => wsRef.current?.close()
+        return () => {
+            disposed = true
+            clearTimeout(reconnectTimer)
+            wsRef.current?.close()
+        }
     }, [])
 
     useEffect(() => {
@@ -963,6 +1022,11 @@ export default function App() {
         .filter(Boolean)
         .some(value => value.toUpperCase().includes(q)))
     const isEmpty = groups.length === 0 && filteredReroutes.length === 0 && !hasClosures
+    const feedEntries = Object.entries(FEED_LABELS).map(([name, label]) => ({
+        name, label, feed: feedStatus[name], health: feedHealth(feedStatus[name], now),
+    }))
+    const feedsNeedingAttention = feedEntries.filter(entry => entry.health !== 'fresh').length
+    const status = dashboardStatus(socketConnected, socketHasSnapshot, swimConnected, feedsNeedingAttention)
 
     return (
         <div className="app-shell">
@@ -976,28 +1040,33 @@ export default function App() {
                             <p>National airspace watch</p>
                         </div>
                     </div>
-                    <div className="topbar__meta">
-                        {lastUpdated && (
-                            <div className="last-update"><span>LAST SYNC</span><strong>{fmtTime(lastUpdated)}</strong></div>
-                        )}
-                        <div className={`connection ${connected ? 'connection--live' : 'connection--offline'}`}>
-                            <span className="connection__dot" />
-                            <span>
-                                {connected ? 'LIVE' : 'OFFLINE'}
-                            </span>
-                        </div>
-                    </div>
+                    <button className={`header-status header-status--${status.level}`} type="button" aria-haspopup="dialog" aria-controls="feed-status-dialog" onClick={() => feedDialogRef.current?.showModal()}>
+                        <span className="header-status__dot" aria-hidden="true" />
+                        {status.label}
+                    </button>
                 </div>
             </header>
+
+            <dialog ref={feedDialogRef} className="feed-dialog" id="feed-status-dialog" aria-labelledby="feed-status-heading" onKeyDown={event => {
+                if (event.key === 'Escape') {
+                    event.preventDefault()
+                    event.currentTarget.close()
+                }
+            }}>
+                <div className="feed-dialog__heading">
+                    <h2 id="feed-status-heading">FAA feed status</h2>
+                    <form method="dialog"><button className="feed-dialog__close" type="submit" aria-label="Close feed status" autoFocus>×</button></form>
+                </div>
+                <FeedStatus entries={feedEntries} swimStatusKnown={swimStatusKnown} swimConnected={swimConnected} hasSnapshot={hasSnapshot} now={now} />
+            </dialog>
 
             {showGuide ? <Guide onBack={() => setShowGuide(false)} /> : <main className="dashboard">
                 <section className="intro">
                     <div>
-                        <p className="eyebrow">FAA SWIM / TFDM FEED</p>
+                        <p className="eyebrow">FAA AIRSPACE DATA</p>
                         <h2>Airspace, at a glance.</h2>
                         <p className="intro__copy">Active and upcoming traffic management restrictions across the national airspace system.</p>
                     </div>
-                    <div className="intro__signal"><span /> Monitoring live feed</div>
                 </section>
                 {/* Summary bar */}
                 {(restrictions.length > 0 || reroutes.length > 0 || hasClosures) && (
@@ -1037,16 +1106,14 @@ export default function App() {
                 {isEmpty && (
                     <div className="empty-state">
                         <div className="empty-state__icon">
-                            {!connected ? '×' : restrictions.length === 0 ? '◌' : hasSearch ? '✈️' : '◌'}
+                            {!socketConnected ? '×' : restrictions.length === 0 ? '◌' : hasSearch ? '✈️' : '◌'}
                         </div>
                         <p>
-                            {!connected
-                                ? 'Connecting to FAA SWIM…'
-                                : restrictions.length === 0
-                                    ? 'Receiving data from FAA SWIM…'
-                                    : hasSearch
-                                        ? <>No current delays or initiatives at <strong>{lookupAirportName(q) || q}</strong> — {ALL_CLEAR_QUIPS[q.charCodeAt(0) % ALL_CLEAR_QUIPS.length]} ☀️</>
-                                        : 'No active restrictions match your filter.'
+                            {!hasSnapshot
+                                ? 'Waiting for dashboard data…'
+                                : hasSearch
+                                        ? <>No matching restrictions or reroutes at <strong>{lookupAirportName(q) || q}</strong>. Check feed status for completeness.</>
+                                        : 'No restrictions or reroutes to display. Check feed status for completeness.'
                             }
                         </p>
                     </div>
@@ -1080,7 +1147,7 @@ export default function App() {
                 )}
             </main>}
 
-            <SiteFooter connected={connected} onOpenGuide={() => setShowGuide(true)} dayMode={dayMode} onToggleDayMode={handleToggleTheme} themeOverride={themeOverride} onResetTheme={handleResetTheme} />
+            <SiteFooter onOpenGuide={() => setShowGuide(true)} dayMode={dayMode} onToggleDayMode={handleToggleTheme} themeOverride={themeOverride} onResetTheme={handleResetTheme} />
         </div>
     )
 }
