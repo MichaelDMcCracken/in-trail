@@ -31,7 +31,9 @@ function cacheSet(key, data) {
     } catch (_) {}
 }
 
-const OPS_PLAN_FALLBACK_URL = process.env.OPS_PLAN_URL || 'https://www.fly.faa.gov/adv/adv_otherdis?advn=93&adv_date=08252026&facId=ATCSCC&title=ATCSCC%20ADVZY%20093%20DCC%2008%2F25%2F2026%20OPERATIONS%20PLAN&titleDate=08%2F25%2F2026';
+const REQUEST_TIMEOUT_MS = 15000;
+const REROUTE_CONCURRENCY = 5;
+let nasStatusRequest = null;
 const CURRENT_REROUTES_URL = 'https://www.fly.faa.gov/current_reroutes/index';
 const CANADIAN_AIRPORT_CODES = new Set([
     'YBC', 'YBG', 'YBL', 'YBR', 'YCB', 'YCD', 'YCG', 'YCL', 'YCT', 'YDF', 'YDL', 'YDQ',
@@ -205,7 +207,7 @@ async function fetchCurrentReroutes() {
     if (cachedData) return cachedData;
 
     try {
-        const response = await axios.get(CURRENT_REROUTES_URL);
+        const response = await axios.get(CURRENT_REROUTES_URL, { timeout: REQUEST_TIMEOUT_MS });
         const $ = cheerio.load(response.data);
         const rows = [];
 
@@ -229,8 +231,8 @@ async function fetchCurrentReroutes() {
             });
         });
 
-        const reroutes = await Promise.all(rows.map(async row => {
-            const detailResponse = await axios.get(row.advisoryUrl);
+        async function fetchDetail(row) {
+            const detailResponse = await axios.get(row.advisoryUrl, { timeout: REQUEST_TIMEOUT_MS });
             const detail$ = cheerio.load(detailResponse.data);
             const rawText = detail$('pre').first().text().replace(/\r/g, '').trim();
             const { details, routes, routePlans } = parseAdvisoryDetail(rawText);
@@ -244,7 +246,25 @@ async function fetchCurrentReroutes() {
                 id: `reroute-${row.advisoryNumber}-${row.name}`,
                 fetchedAt: new Date().toISOString(),
             };
-        }));
+        }
+
+        const reroutes = new Array(rows.length);
+        let nextRow = 0;
+        let failed = false;
+        const workers = Array.from({ length: Math.min(REROUTE_CONCURRENCY, rows.length) }, async () => {
+            while (!failed && nextRow < rows.length) {
+                const index = nextRow++;
+                try {
+                    reroutes[index] = await fetchDetail(rows[index]);
+                } catch (error) {
+                    failed = true;
+                    throw error;
+                }
+            }
+        });
+        const results = await Promise.allSettled(workers);
+        const failure = results.find(result => result.status === 'rejected');
+        if (failure) throw failure.reason;
 
         cacheSet(cacheKey, reroutes);
         return reroutes;
@@ -258,19 +278,27 @@ async function fetchNasStatus() {
     const cacheKey = 'nas-status';
     const cachedData = cacheGet(cacheKey);
     if (cachedData) return cachedData;
+    if (nasStatusRequest) return nasStatusRequest;
 
-    try {
-        // Fetch the XML data used by the FAA OIS/NAS Status
-        const response = await axios.get('https://nasstatus.faa.gov/api/airport-status-information');
-        const parser = new xml2js.Parser({ explicitArray: false });
-        const result = await parser.parseStringPromise(response.data);
-        
-        cacheSet(cacheKey, result);
-        return result;
-    } catch (error) {
-        console.error('Failed to fetch NAS Status XML', error.message);
-        throw error;
-    }
+    nasStatusRequest = (async () => {
+        try {
+            // Fetch the XML data used by the FAA OIS/NAS Status
+            const response = await Promise.resolve().then(() =>
+                axios.get('https://nasstatus.faa.gov/api/airport-status-information', { timeout: REQUEST_TIMEOUT_MS })
+            );
+            const parser = new xml2js.Parser({ explicitArray: false });
+            const result = await parser.parseStringPromise(response.data);
+
+            cacheSet(cacheKey, result);
+            return result;
+        } catch (error) {
+            console.error('Failed to fetch NAS Status XML', error.message);
+            throw error;
+        } finally {
+            nasStatusRequest = null;
+        }
+    })();
+    return nasStatusRequest;
 }
 
 async function fetchAdvisories() {
@@ -280,7 +308,7 @@ async function fetchAdvisories() {
 
     try {
         // Fetch the advisories list page
-        const response = await axios.get('https://www.fly.faa.gov/adv/adv_list.jsp');
+        const response = await axios.get('https://www.fly.faa.gov/adv/adv_list.jsp', { timeout: REQUEST_TIMEOUT_MS });
         const $ = cheerio.load(response.data);
         const advisories = [];
 
@@ -332,7 +360,7 @@ async function fetchAirportOperations() {
     const eventsCacheKey = 'airport-events';
     let airportEvents = cacheGet(eventsCacheKey);
     if (!airportEvents) {
-        const eventsResponse = await axios.get('https://nasstatus.faa.gov/api/airport-events');
+        const eventsResponse = await axios.get('https://nasstatus.faa.gov/api/airport-events', { timeout: REQUEST_TIMEOUT_MS });
         airportEvents = Array.isArray(eventsResponse.data) ? eventsResponse.data : [];
         cacheSet(eventsCacheKey, airportEvents);
     }
@@ -499,14 +527,15 @@ function icaoAirportCode(value) {
 }
 
 async function fetchOpsPlan() {
-    const cacheKey = 'ops-plan';
+    const cacheKey = 'ops-plan-v2';
     const cachedData = cacheGet(cacheKey);
     if (cachedData) return cachedData;
 
     const planUrl = await findLatestOpsPlanUrl();
-    const response = await axios.get(planUrl);
+    const response = await axios.get(planUrl, { timeout: REQUEST_TIMEOUT_MS });
     const $ = cheerio.load(response.data);
     const rawText = $('pre').first().text().replace(/\r/g, '').trim();
+    if (!rawText) throw new Error('Operations plan advisory has no text');
     const title = $('th.header').first().text().replace(/\s+/g, ' ').trim() || 'ATCSCC Operations Plan';
     const sections = parsePlanSections(rawText);
     const airportImpacts = parseAirportImpacts(sections);
@@ -521,7 +550,8 @@ async function findLatestOpsPlanUrl() {
         const date = new Date(today);
         date.setUTCDate(today.getUTCDate() - daysAgo);
         const dateText = date.toISOString().slice(0, 10);
-        const response = await axios.get('http://www.fly.faa.gov/adv/adv_list', {
+        const response = await axios.get('https://www.fly.faa.gov/adv/adv_list', {
+            timeout: REQUEST_TIMEOUT_MS,
             params: {
                 whichAdvisories: 'ATCSCC', advisoryCategory: 'All', date: dateText,
                 airflow: 'true', ctop: 'true', gStop: 'true', gDelay: 'true', route: 'true', other: 'true',
@@ -533,7 +563,7 @@ async function findLatestOpsPlanUrl() {
         ).first();
         if (planLink.length) return new URL(planLink.attr('href'), 'https://www.fly.faa.gov').href;
     }
-    return OPS_PLAN_FALLBACK_URL;
+    throw new Error('No operations plan found in the last three days');
 }
 
 function parseAirportImpacts(sections) {
@@ -636,7 +666,7 @@ async function fetchRestrictions() {
     if (cachedData) return cachedData;
 
     try {
-        const response = await axios.get('https://www.fly.faa.gov/restrictions/restrictions?reqFac=ALL&provFac=ALL');
+        const response = await axios.get('https://www.fly.faa.gov/restrictions/restrictions?reqFac=ALL&provFac=ALL', { timeout: REQUEST_TIMEOUT_MS });
         const $ = cheerio.load(response.data);
         const restrictions = [];
 
