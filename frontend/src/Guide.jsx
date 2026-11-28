@@ -1,11 +1,11 @@
 const GUIDE_SECTIONS = [
     {
         title: 'Start with the headline',
-        text: 'The dashboard shows active and upcoming traffic management restrictions across the national airspace system. The summary cards give you a quick count before you scan the individual measures.',
+        text: 'The dashboard shows active and upcoming traffic management restrictions across the national airspace system. Summary cards show nationwide counts: active route closures and MIT/MINIT restrictions, and route advisories of all types. These counts do not change with your search.',
     },
     {
         title: 'Search by airport or facility',
-        content: <>Use the search field to find an airport, ARTCC, TRACON, route, or restriction. Search multiple airports at once by separating their codes with spaces or commas, such as <code>MCO RDU</code> or <code>MCO, RDU</code>. Airport searches work with either the three-letter IATA code or the four-letter ICAO code, such as <code>MCO</code> or <code>KMCO</code>.</>,
+        content: <>Use the search field to find an airport, ARTCC, TRACON, fix, or restriction. Search multiple airports at once by separating their codes with spaces or commas, such as <code>MCO RDU</code> or <code>MCO, RDU</code>; results match any entered code. Airport searches work with either the three-letter IATA code or the four-letter ICAO code, such as <code>MCO</code> or <code>KMCO</code>. An advisory-information match does not necessarily mean a published route matches the search.</>,
     },
     {
         title: 'Read the status and timing',

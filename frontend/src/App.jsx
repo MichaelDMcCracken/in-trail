@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { ARTCC_NAMES, TRACON_NAMES, FACILITY_NAMES, CONTROL_FACILITY_NAMES } from './facilityNames'
 import Guide from './Guide'
 import { FEED_LABELS, feedHealth, dashboardStatus, compactRetrievalTime } from './feedStatus'
+import { filterAirportOperations, filterRestrictions, matchingReroutes, searchTokens } from './dashboardSearch'
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -31,24 +32,6 @@ function fmtRelative(iso) {
     const m = mins % 60
     if (diff < 0) return hrs > 0 ? `-${hrs}h${m}m` : `-${mins}m`
     return hrs > 0 ? `+${hrs}h${m}m` : `+${mins}m`
-}
-
-const AIRPORT_ARTCCS = {
-    KADW: ['ZDC'], KATL: ['ZTL'], KBOS: ['ZBW'], KBWI: ['ZDC'], KCAE: ['ZJX'],
-    KCHO: ['ZDC'], KCHS: ['ZJX'], KDCA: ['ZDC'], KDTW: ['ZOB'], KEWR: ['ZNY'],
-    KFLL: ['ZMA'], KFLO: ['ZJX'], KGAI: ['ZDC'], KGSO: ['ZTL'], KGRR: ['ZOB'],
-    KHEF: ['ZDC'], KHXD: ['ZJX'], KHPN: ['ZNY'], KIAD: ['ZDC'], KILM: ['ZJX'],
-    KJFK: ['ZNY'], KJZI: ['ZJX'], KLAS: ['ZLA'], KLGA: ['ZNY'], KMCO: ['ZJX'],
-    KMMU: ['ZNY'], KMYR: ['ZJX'], KORD: ['ZAU'], KORF: ['ZDC'], KRDU: ['ZDC'],
-    KRIC: ['ZDC'], KROA: ['ZDC'], KRSW: ['ZMA'], KSAV: ['ZJX'], KTEB: ['ZNY'],
-}
-
-function routeContainsSearchToken(route, token) {
-    const endpoints = [...(route.origins || []), ...(route.destinations || [])]
-    const exclusions = [...(route.originExclusions || []), ...(route.destinationExclusions || [])]
-    if (exclusions.some(code => code.includes(token) || `K${code}` === token)) return false
-    if (endpoints.some(code => code.includes(token))) return true
-    return AIRPORT_ARTCCS[token]?.some(center => route.origins?.includes(center)) || false
 }
 
 function rerouteTypeLabel(requirement) {
@@ -97,35 +80,30 @@ const GROUPS = [
     {
         key: 'stop',
         label: 'Route Closures',
-        icon: '🛑',
         color: 'red',
         matches: tmi => tmi.type === 'STOP',
     },
     {
         key: 'trail',
         label: 'In-Trail Restrictions',
-        icon: '↔',
         color: 'yellow',
         types: ['MINIT', 'MIT'],
     },
     {
         key: 'edct',
         label: 'EDCTs',
-        icon: '🕐',
         color: 'purple',
         types: ['EDCT'],
     },
     {
         key: 'reroute',
         label: 'Reroutes',
-        icon: '↩',
         color: 'teal',
         types: ['REROUTE'],
     },
     {
         key: 'other',
         label: 'Other Restrictions',
-        icon: '≋',
         color: 'blue',
         types: ['FLOW'],
     },
@@ -432,7 +410,7 @@ function renderScope(scopeInput) {
     )
 }
 
-function AirportDelays({ operations, autoExpand, query }) {
+function AirportDelays({ operations, autoExpand }) {
     const [collapsed, setCollapsed] = useState(true)
     const sectionRef = useRef(null)
 
@@ -441,21 +419,14 @@ function AirportDelays({ operations, autoExpand, query }) {
     }, [autoExpand])
 
     if (!operations) return null
-    const airportTokens = query.replace(/,/g, ' ').trim().split(/\s+/).filter(Boolean)
-    const matchesAirport = item => airportTokens.length === 0 || airportTokens.some(token => {
-        const iataCode = token.length === 4 && /^[KC]/.test(token) ? token.slice(1) : token
-        return item.airport.includes(token) || item.airport.includes(iataCode) || item.aerodrome.includes(token)
-    })
-    const groundStops = operations.groundStops.filter(matchesAirport)
-    const groundDelayPrograms = operations.groundDelayPrograms.filter(matchesAirport)
-    const departureDelays = operations.departureDelays.filter(matchesAirport)
+    const { groundStops, groundDelayPrograms, departureDelays } = operations
     const hasData = groundStops.length > 0 || groundDelayPrograms.length > 0 || departureDelays.length > 0
     if (!hasData) return null
 
     return (
         <section ref={sectionRef} className="group-card airport-operations-card">
             <button className="group-card__header airport-operations-card__header" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>
-                <h2 className="group-card__title"><span className="group-card__icon">◉</span><span>Airport Delays</span></h2>
+                <h2 className="group-card__title"><span>Airport Delays</span></h2>
                 <span className="airport-operations-card__meta">FAA NAS status · airport events</span>
                 <span className="collapse-chevron" aria-hidden="true">{collapsed ? '+' : '−'}</span>
             </button>
@@ -537,7 +508,7 @@ function AirportDelays({ operations, autoExpand, query }) {
     )
 }
 
-function CurrentReroutes({ reroutes, autoExpand, query }) {
+function CurrentReroutes({ matches, autoExpand }) {
     const [collapsed, setCollapsed] = useState(true)
     const sectionRef = useRef(null)
 
@@ -545,26 +516,20 @@ function CurrentReroutes({ reroutes, autoExpand, query }) {
         setCollapsed(!autoExpand)
     }, [autoExpand])
 
-    const tokens = query.replace(/,/g, ' ').trim().toUpperCase().split(/\s+/).filter(Boolean)
-    const routeMatches = reroutes.flatMap(reroute => (reroute.routePlans || [])
-        .filter(route => tokens.length === 0 || tokens.some(token => routeContainsSearchToken(route, token)))
-        .map(route => ({ reroute, route })))
-    const visibleReroutes = tokens.length > 0
-        ? reroutes.filter(reroute => routeMatches.some(match => match.reroute.id === reroute.id))
-        : reroutes
-
-    const requirementCounts = reroutes.reduce((counts, reroute) => {
+    const requirementCounts = matches.reduce((counts, { reroute }) => {
         const requirement = reroute.requirement || ''
         if (requirement === 'ROUTE RQD') counts.required += 1
         else if (requirement === 'ROUTE RMD') counts.recommended += 1
         else if (requirement === 'FCA RQD') counts.fca += 1
+        else counts.other += 1
         return counts
-    }, { required: 0, recommended: 0, fca: 0 })
+    }, { required: 0, recommended: 0, fca: 0, other: 0 })
 
     const requirementSegments = [
         requirementCounts.required > 0 ? { key: 'required', count: requirementCounts.required, label: 'required', className: 'current-reroutes-card__meta-segment--required' } : null,
         requirementCounts.recommended > 0 ? { key: 'recommended', count: requirementCounts.recommended, label: 'recommended', className: 'current-reroutes-card__meta-segment--recommended' } : null,
         requirementCounts.fca > 0 ? { key: 'fca', count: requirementCounts.fca, label: 'FCA', className: 'current-reroutes-card__meta-segment--fca' } : null,
+        requirementCounts.other > 0 ? { key: 'other', count: requirementCounts.other, label: 'other', className: '' } : null,
     ].filter(Boolean)
 
     const requirementSummary = requirementSegments.length > 0
@@ -574,22 +539,21 @@ function CurrentReroutes({ reroutes, autoExpand, query }) {
                 {index < requirementSegments.length - 1 && <span className="current-reroutes-card__meta-separator" aria-hidden="true" />}
             </span>
         ))
-        : <span className="current-reroutes-card__meta-segment current-reroutes-card__meta-segment--required"><strong>{reroutes.length}</strong> advisories</span>
+        : <span className="current-reroutes-card__meta-segment current-reroutes-card__meta-segment--required"><strong>{matches.length}</strong> advisories</span>
 
-    if (reroutes.length === 0) return null
+    if (matches.length === 0) return null
 
     return (
         <section ref={sectionRef} className="group-card current-reroutes-card">
             <button className="group-card__header current-reroutes-card__header" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>
-                <h2 className="group-card__title"><span className="group-card__icon">↪</span><span>FAA Route Advisories</span></h2>
+                <h2 className="group-card__title"><span>FAA Route Advisories</span></h2>
                 <span className="current-reroutes-card__meta current-reroutes-card__meta--summary">{requirementSummary}</span>
                 <span className="collapse-chevron" aria-hidden="true">{collapsed ? '+' : '−'}</span>
             </button>
             {!collapsed && <div className="current-reroutes-body">
-                {tokens.length === 0 && <p className="current-reroutes-prompt">Search for an airport above to see its complete published reroute.</p>}
-                {tokens.length > 0 && routeMatches.length === 0 && <p className="current-reroutes-prompt">No published route matches {tokens.join(' + ')}.</p>}
-                {visibleReroutes.map(reroute => (
-                    <details className="current-reroute" key={reroute.id} open={tokens.length > 0}>
+                {!autoExpand && <p className="current-reroutes-prompt">Search for an airport above to see its complete published reroute.</p>}
+                {matches.map(({ reroute, routes }) => (
+                    <details className="current-reroute" key={reroute.id} open={autoExpand}>
                         <summary>
                             <span className={`current-reroute__requirement current-reroute__requirement--${reroute.requirement === 'FCA RQD' ? 'fca' : reroute.requirement === 'ROUTE RMD' ? 'recommended' : 'required'}`}>
                                 <strong>{rerouteTypeLabel(reroute.requirement)}</strong>
@@ -615,10 +579,10 @@ function CurrentReroutes({ reroutes, autoExpand, query }) {
                                     <div key={key}><dt>{label}</dt><dd>{reroute.details[key]}</dd></div>
                                 ) : null)}
                             </dl>
-                            {tokens.length > 0 && routeMatches.filter(match => match.reroute.id === reroute.id).length > 0 && (
+                            {autoExpand && routes.length > 0 && (
                                 <div className="current-reroute__routes">
-                                    <h3>Complete routes <span>{routeMatches.filter(match => match.reroute.id === reroute.id).length}</span></h3>
-                                    {routeMatches.filter(match => match.reroute.id === reroute.id).map(({ route }, index) => (
+                                    <h3>Complete routes <span>{routes.length}</span></h3>
+                                    {routes.map((route, index) => (
                                         <div className="current-reroute__route" key={`${reroute.id}-route-${index}`}>
                                             <span><b>From:</b> {formatRerouteEndpoints(route.origins, route.originExclusions, 'All origins')}</span>
                                             <span><b>To:</b> {formatRerouteEndpoints(route.destinations, route.destinationExclusions, 'All destinations')}</span>
@@ -627,7 +591,8 @@ function CurrentReroutes({ reroutes, autoExpand, query }) {
                                     ))}
                                 </div>
                             )}
-                            {tokens.length === 0 && <pre>{reroute.rawText || 'Advisory detail unavailable.'}</pre>}
+                            {autoExpand && routes.length === 0 && <p className="current-reroutes-prompt">Advisory information matches your search; no published route matches.</p>}
+                            {(!autoExpand || routes.length === 0) && <pre>{reroute.rawText || 'Advisory detail unavailable.'}</pre>}
                             <a href={reroute.advisoryUrl} target="_blank" rel="noreferrer">Open FAA advisory</a>
                         </div>
                     </details>
@@ -660,7 +625,6 @@ function GroupCard({ group, tmis, autoExpand }) {
         <section ref={sectionRef} className={`group-card ${group.color}`}>
             <button className={`group-card__header ${style.header}`} type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>
                 <h2 className="group-card__title">
-                    <span className="group-card__icon">{group.icon}</span>
                     <span>{group.label}</span>
                 </h2>
                 <div className="group-card__counts">
@@ -726,7 +690,7 @@ function OperationsPlan({ plan, autoExpand }) {
         <section ref={sectionRef} className="group-card ops-plan-card">
             <button className="group-card__header ops-plan-card__header" type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>
                 <h2 className="group-card__title">
-                    <span className="group-card__icon">◎</span><span>Operations Plan</span>
+                    <span>Operations Plan</span>
                 </h2>
                 <span className="ops-plan-card__meta">{plan.sections.length} sections</span>
                 <span className="collapse-chevron" aria-hidden="true">{collapsed ? '+' : '−'}</span>
@@ -787,7 +751,7 @@ function SiteFooter({ onOpenGuide, dayMode, onToggleDayMode, themeOverride, onRe
                     <a href="mailto:michael.mccracken172+intrail@gmail.com?subject=In%20Trail%20Beta%20Feedback">Submit feedback</a>
                     <span className="site-footer__separator">•</span>
                     <button className="site-footer__button" type="button" onClick={onToggleDayMode} aria-label={dayMode ? 'Switch to dark theme' : 'Switch to light theme'}>
-                        {dayMode ? '🌙 Switch to dark theme' : '☀️ Switch to light theme'}
+                        {dayMode ? '◐ Switch to dark theme' : '◑ Switch to light theme'}
                     </button>
                     {themeOverride !== null && (
                         <>
@@ -984,16 +948,13 @@ export default function App() {
 
     // Filter by search
     const q = search.replace(/,/g, ' ').trim().toUpperCase()
-    const searchTokens = q.split(/\s+/).filter(Boolean)
-    const filtered = useMemo(() => {
-        const displayedRestrictions = restrictions.filter(t => DISPLAYED_RESTRICTION_TYPES.has(t.type))
-        if (searchTokens.length === 0) return displayedRestrictions
-        return displayedRestrictions.filter(t =>
-            searchTokens.some(token => [t.aerodrome, t.controlledElement, t.nasElement, t.name, t.providingFacility]
-                .filter(Boolean)
-                .some(value => value.toUpperCase().includes(token)))
-        )
-    }, [restrictions, searchTokens])
+    const tokens = useMemo(() => searchTokens(q), [q])
+    const displayedRestrictions = useMemo(() => restrictions.filter(t =>
+        DISPLAYED_RESTRICTION_TYPES.has(t.type) && (t.status === 'ACTIVE' || t.status === 'PROPOSED')
+    ), [restrictions])
+    const filtered = useMemo(() => filterRestrictions(displayedRestrictions, tokens), [displayedRestrictions, tokens])
+    const filteredAirportOperations = useMemo(() => filterAirportOperations(airportOperations, tokens), [airportOperations, tokens])
+    const rerouteMatches = useMemo(() => matchingReroutes(reroutes, tokens), [reroutes, tokens])
 
     const filteredClosures = useMemo(() => {
         if (!q) return runwayClosures
@@ -1017,11 +978,13 @@ export default function App() {
     useEffect(() => {
         setClosuresCollapsed(!hasSearch)
     }, [hasSearch])
-    const totalActive = restrictions.filter(t => t.status === 'ACTIVE').length
-    const filteredReroutes = reroutes.filter(reroute => !q || [reroute.name, reroute.requirement, reroute.constrainedArea, reroute.rawText]
-        .filter(Boolean)
-        .some(value => value.toUpperCase().includes(q)))
-    const isEmpty = groups.length === 0 && filteredReroutes.length === 0 && !hasClosures
+    const totalActive = displayedRestrictions.filter(t => t.status === 'ACTIVE').length
+    const hasAirportOperations = filteredAirportOperations && (
+        filteredAirportOperations.groundStops.length > 0 ||
+        filteredAirportOperations.groundDelayPrograms.length > 0 ||
+        filteredAirportOperations.departureDelays.length > 0
+    )
+    const isEmpty = groups.length === 0 && rerouteMatches.length === 0 && !hasAirportOperations && !hasClosures
     const feedEntries = Object.entries(FEED_LABELS).map(([name, label]) => ({
         name, label, feed: feedStatus[name], health: feedHealth(feedStatus[name], now),
     }))
@@ -1068,31 +1031,6 @@ export default function App() {
                         <p className="intro__copy">Active and upcoming traffic management restrictions across the national airspace system.</p>
                     </div>
                 </section>
-                {/* Summary bar */}
-                {(restrictions.length > 0 || reroutes.length > 0 || hasClosures) && (
-                    <div className="summary-grid">
-                        <div className="stat-card">
-                            <span className="stat-card__label">Active TMIs</span>
-                            <strong>{totalActive}</strong>
-                            <span className="stat-card__hint">traffic measures</span>
-                        </div>
-                        {reroutes.length > 0 && (
-                            <div className="stat-card stat-card--reroute">
-                                <span className="stat-card__label">Mandated reroutes</span>
-                                <strong>{reroutes.length}</strong>
-                                <span className="stat-card__hint">current advisories</span>
-                            </div>
-                        )}
-                        {hasClosures && (
-                            <div className="stat-card stat-card--alert">
-                                <span className="stat-card__label">Runway closures</span>
-                                <strong>{Object.values(filteredClosures).flat().length}</strong>
-                                <span className="stat-card__hint">requiring attention</span>
-                            </div>
-                        )}
-                    </div>
-                )}
-
                 {/* Search */}
                 <label className="search-box">
                     <span className="search-box__icon">⌕</span>
@@ -1100,20 +1038,45 @@ export default function App() {
                     <span className="search-box__key">⌘ K</span>
                 </label>
 
-                <AirportDelays operations={airportOperations} autoExpand={hasSearch} query={q} />
+                {/* Summary bar */}
+                {(displayedRestrictions.length > 0 || reroutes.length > 0 || hasClosures) && (
+                    <section className="summary" aria-label="Nationwide overview">
+                        <p className="summary__heading">Nationwide overview</p>
+                        <div className="summary-grid">
+                            <div className="stat-card">
+                                <strong>{totalActive}</strong>
+                                <span className="stat-card__label">Active route closures &amp; MIT/MINIT</span>
+                            </div>
+                            {reroutes.length > 0 && (
+                                <div className="stat-card">
+                                    <strong>{reroutes.length}</strong>
+                                    <span className="stat-card__label">Route advisories</span>
+                                </div>
+                            )}
+                            {hasClosures && (
+                                <div className="stat-card stat-card--alert">
+                                    <strong>{Object.values(runwayClosures).flat().length}</strong>
+                                    <span className="stat-card__label">Runway closures requiring attention</span>
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                )}
+
+                <AirportDelays operations={filteredAirportOperations} autoExpand={hasSearch} />
 
                 {/* Empty state */}
                 {isEmpty && (
                     <div className="empty-state">
                         <div className="empty-state__icon">
-                            {!socketConnected ? '×' : restrictions.length === 0 ? '◌' : hasSearch ? '✈️' : '◌'}
+                            {!socketConnected ? '×' : '◌'}
                         </div>
                         <p>
                             {!hasSnapshot
                                 ? 'Waiting for dashboard data…'
                                 : hasSearch
-                                        ? <>No matching restrictions or reroutes at <strong>{lookupAirportName(q) || q}</strong>. Check feed status for completeness.</>
-                                        : 'No restrictions or reroutes to display. Check feed status for completeness.'
+                                        ? <>No matching airport delays, restrictions, or route advisories for <strong>{lookupAirportName(q) || q}</strong>. Check feed status for completeness.</>
+                                        : 'No airport delays, restrictions, or route advisories to display. Check feed status for completeness.'
                             }
                         </p>
                     </div>
@@ -1124,14 +1087,14 @@ export default function App() {
                     <GroupCard key={g.key} group={g} tmis={g.tmis} autoExpand={hasSearch} />
                 ))}
 
-                <CurrentReroutes reroutes={reroutes} autoExpand={hasSearch} query={q} />
+                <CurrentReroutes matches={rerouteMatches} autoExpand={hasSearch} />
 
                 {/* Runway closures */}
                 {hasClosures && (
                     <section ref={closuresSectionRef} className="group-card closures-card">
                         <button className="group-card__header closures-card__header" type="button" aria-expanded={!closuresCollapsed} onClick={() => setClosuresCollapsed(value => !value)}>
                             <h2 className="group-card__title">
-                                <span className="group-card__icon">🚧</span><span>Runway closures</span>
+                                <span>Runway closures</span>
                             </h2>
                             <span className="collapse-chevron" aria-hidden="true">{closuresCollapsed ? '+' : '−'}</span>
                         </button>
