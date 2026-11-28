@@ -44,6 +44,8 @@ let scrapedRestrictions = [];
 let currentReroutes = [];
 let opsPlan = null;
 let airportOperations = null;
+let scrapedNasClosures = [];
+const feedStatus = {};
 // Airport closures: aerodrome -> closure list
 const runwayClosures = new Map();
 const nasClosures = new Map();
@@ -82,36 +84,55 @@ function getSnapshot() {
         runwayClosures: Object.fromEntries(new Map([...nasClosures, ...runwayClosures])),
         opsPlan,
         airportOperations,
+        feedStatus: { ...feedStatus },
     };
 }
 
-function setNasClosures(closures) {
+function extractRunways(detail) {
+    const runwayText = detail.match(/^RWY\s+(.+?)(?=\s+(?:CLOSED|CLOSURES|LIMITED|CONSTRUCTION|W\/|UNTIL|\d{2}\/))/i)?.[1];
+    return runwayText
+        ? runwayText.split(/\s+-\s+|\//).map(runway => runway.trim()).filter(Boolean)
+        : [];
+}
+
+function rebuildNasClosures() {
+    const opsClosures = Object.values(opsPlan?.airportImpacts || {}).flat().map(impact => ({
+        id: impact.id,
+        aerodrome: `K${impact.airport}`,
+        name: impact.plainLanguage,
+        state: impact.status,
+        startTime: impact.startTime,
+        endTime: impact.endTime,
+        runways: impact.kind === 'RUNWAY' ? extractRunways(impact.detail) : [],
+        kind: impact.kind,
+        source: 'OPS_PLAN',
+    }));
     nasClosures.clear();
-    for (const closure of closures) {
+    for (const closure of [...scrapedNasClosures, ...opsClosures]) {
         const airportClosures = nasClosures.get(closure.aerodrome) || [];
         airportClosures.push(closure);
         nasClosures.set(closure.aerodrome, airportClosures);
     }
-    broadcast('update', getSnapshot());
 }
 
-function setOpsPlan(plan) {
-    opsPlan = plan;
-    broadcast('update', getSnapshot());
-}
+function applyScrapedUpdate({ data, errors }) {
+    const now = new Date().toISOString();
+    for (const name of Object.keys(data)) {
+        feedStatus[name] = { lastSuccessAt: now, lastError: null };
+    }
+    for (const [name, error] of Object.entries(errors)) {
+        feedStatus[name] = {
+            lastSuccessAt: feedStatus[name]?.lastSuccessAt || null,
+            lastError: error instanceof Error ? error.message : String(error),
+        };
+    }
 
-function setAirportOperations(operations) {
-    airportOperations = operations;
-    broadcast('update', getSnapshot());
-}
-
-function setScrapedRestrictions(restrictions) {
-    scrapedRestrictions = restrictions;
-    broadcast('update', getSnapshot());
-}
-
-function setCurrentReroutes(reroutes) {
-    currentReroutes = reroutes;
+    if (Object.hasOwn(data, 'restrictions')) scrapedRestrictions = data.restrictions;
+    if (Object.hasOwn(data, 'reroutes')) currentReroutes = data.reroutes;
+    if (Object.hasOwn(data, 'closures')) scrapedNasClosures = data.closures;
+    if (Object.hasOwn(data, 'plan')) opsPlan = data.plan;
+    if (Object.hasOwn(data, 'airportOperations')) airportOperations = data.airportOperations;
+    if (Object.hasOwn(data, 'closures') || Object.hasOwn(data, 'plan')) rebuildNasClosures();
     broadcast('update', getSnapshot());
 }
 
@@ -299,4 +320,4 @@ function connectToSWIM() {
     session.connect();
 }
 
-module.exports = { connectToSWIM, getSnapshot, setScrapedRestrictions, setCurrentReroutes, setNasClosures, setOpsPlan, setAirportOperations, addListener, removeListener };
+module.exports = { connectToSWIM, getSnapshot, applyScrapedUpdate, addListener, removeListener };

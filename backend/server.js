@@ -3,8 +3,9 @@ const http = require('http');
 const express = require('express');
 const cors = require('cors');
 const { WebSocketServer } = require('ws');
-const { connectToSWIM, getSnapshot, setScrapedRestrictions, setCurrentReroutes, setNasClosures, setOpsPlan, setAirportOperations, addListener, removeListener } = require('./src/swim');
+const { connectToSWIM, getSnapshot, applyScrapedUpdate, addListener, removeListener } = require('./src/swim');
 const { fetchRestrictions, fetchCurrentReroutes, fetchNasClosures, fetchAirportOperations, fetchOpsPlan } = require('./src/scraper');
+const { collectFeedResults, startRefreshLoop } = require('./src/refresh');
 
 const app = express();
 app.use(cors());
@@ -44,41 +45,19 @@ const PORT = process.env.PORT || 3001;
 server.listen(PORT, () => {
     console.log(`Backend listening on http://localhost:${PORT}`);
     connectToSWIM();
-    refreshRestrictions();
+    startRefreshLoop(refreshRestrictions, 5 * 60 * 1000);
 });
 
 async function refreshRestrictions() {
-    try {
-        const [restrictions, reroutes, closures, airportOperations, plan] = await Promise.all([fetchRestrictions(), fetchCurrentReroutes(), fetchNasClosures(), fetchAirportOperations(), fetchOpsPlan()]);
-        const opsClosures = Object.values(plan.airportImpacts || {}).flat().map(impact => ({
-            id: impact.id,
-            aerodrome: `K${impact.airport}`,
-            name: impact.plainLanguage,
-            state: impact.status,
-            startTime: impact.startTime,
-            endTime: impact.endTime,
-            runways: impact.kind === 'RUNWAY'
-                ? extractRunways(impact.detail)
-                : [],
-            kind: impact.kind,
-            source: 'OPS_PLAN',
-        }));
-        setScrapedRestrictions(restrictions);
-        setCurrentReroutes(reroutes);
-        setNasClosures([...closures, ...opsClosures]);
-        setOpsPlan(plan);
-        setAirportOperations(airportOperations);
-        console.log(`Loaded ${restrictions.length} FAA restrictions, ${reroutes.length} current reroutes, ${closures.length} NAS closures, and ${plan.sections.length} ops-plan sections`);
-    } catch (error) {
-        console.error('FAA restrictions refresh failed:', error.message);
+    const result = await collectFeedResults({
+        restrictions: fetchRestrictions,
+        reroutes: fetchCurrentReroutes,
+        closures: fetchNasClosures,
+        airportOperations: fetchAirportOperations,
+        plan: fetchOpsPlan,
+    });
+    for (const [name, error] of Object.entries(result.errors)) {
+        console.error(`FAA ${name} refresh failed:`, error);
     }
+    applyScrapedUpdate(result);
 }
-
-function extractRunways(detail) {
-    const runwayText = detail.match(/^RWY\s+(.+?)(?=\s+(?:CLOSED|CLOSURES|LIMITED|CONSTRUCTION|W\/|UNTIL|\d{2}\/))/i)?.[1];
-    return runwayText
-        ? runwayText.split(/\s+-\s+|\//).map(runway => runway.trim()).filter(Boolean)
-        : [];
-}
-
-setInterval(refreshRestrictions, 5 * 60 * 1000);
