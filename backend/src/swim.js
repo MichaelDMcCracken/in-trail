@@ -1,6 +1,7 @@
 require('dotenv').config();
 const solace = require('solclientjs');
 const xml2js = require('xml2js');
+const { initialFeedStatus, withHealth } = require('./feed-status');
 
 const parser = new xml2js.Parser({ explicitArray: false, ignoreAttrs: true });
 
@@ -45,7 +46,7 @@ let currentReroutes = [];
 let opsPlan = null;
 let airportOperations = null;
 let scrapedNasClosures = [];
-const feedStatus = {};
+const feedStatus = initialFeedStatus();
 // Airport closures: aerodrome -> closure list
 const runwayClosures = new Map();
 const nasClosures = new Map();
@@ -84,7 +85,7 @@ function getSnapshot() {
         runwayClosures: Object.fromEntries(new Map([...nasClosures, ...runwayClosures])),
         opsPlan,
         airportOperations,
-        feedStatus: { ...feedStatus },
+        feedStatus: Object.fromEntries(Object.entries(feedStatus).map(([name, status]) => [name, withHealth(status)])),
     };
 }
 
@@ -117,21 +118,33 @@ function rebuildNasClosures() {
 
 function applyScrapedUpdate({ data, errors }) {
     const now = new Date().toISOString();
-    for (const name of Object.keys(data)) {
-        feedStatus[name] = { lastSuccessAt: now, lastError: null };
+    for (const [name, result] of Object.entries(data)) {
+        const previous = feedStatus[name];
+        const recovered = !previous.failedAt || result.sources.every(source =>
+            Date.parse(source.retrievedAt) > Date.parse(previous.failedAt)
+        );
+        feedStatus[name] = {
+            ...previous,
+            sources: result.sources,
+            lastSuccessAt: result.sources.reduce((oldest, source) =>
+                !oldest || Date.parse(source.retrievedAt) < Date.parse(oldest) ? source.retrievedAt : oldest, null),
+            lastError: recovered ? null : previous.lastError,
+            failedAt: recovered ? null : previous.failedAt,
+        };
     }
     for (const [name, error] of Object.entries(errors)) {
         feedStatus[name] = {
-            lastSuccessAt: feedStatus[name]?.lastSuccessAt || null,
+            ...feedStatus[name],
             lastError: error instanceof Error ? error.message : String(error),
+            failedAt: now,
         };
     }
 
-    if (Object.hasOwn(data, 'restrictions')) scrapedRestrictions = data.restrictions;
-    if (Object.hasOwn(data, 'reroutes')) currentReroutes = data.reroutes;
-    if (Object.hasOwn(data, 'closures')) scrapedNasClosures = data.closures;
-    if (Object.hasOwn(data, 'plan')) opsPlan = data.plan;
-    if (Object.hasOwn(data, 'airportOperations')) airportOperations = data.airportOperations;
+    if (Object.hasOwn(data, 'restrictions')) scrapedRestrictions = data.restrictions.data;
+    if (Object.hasOwn(data, 'reroutes')) currentReroutes = data.reroutes.data;
+    if (Object.hasOwn(data, 'closures')) scrapedNasClosures = data.closures.data;
+    if (Object.hasOwn(data, 'plan')) opsPlan = data.plan.data;
+    if (Object.hasOwn(data, 'airportOperations')) airportOperations = data.airportOperations.data;
     if (Object.hasOwn(data, 'closures') || Object.hasOwn(data, 'plan')) rebuildNasClosures();
     broadcast('update', getSnapshot());
 }
