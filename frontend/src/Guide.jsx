@@ -17,7 +17,7 @@ const GUIDE_SECTIONS = [
     },
     {
         title: 'Open the details you need',
-        text: 'Select a section header to expand or collapse a group. Reroutes open to show the affected area, requirement, facilities, and route details. Hover or focus a facility code for its full name.',
+        text: 'Select a section header to expand or collapse a group. Reroutes open to show the affected area, requirement, facilities, and route details. Hover or focus an airport or facility code for its full name.',
     },
 ]
 

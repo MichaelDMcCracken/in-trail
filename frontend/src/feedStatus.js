@@ -19,7 +19,7 @@ export function dashboardStatus(socketConnected, socketHasSnapshot, swimConnecte
     if (!socketHasSnapshot) return { label: 'LOADING', level: 'waiting' }
     if (feedsNeedingAttention) return { label: 'ATTENTION', level: 'attention' }
     if (!swimConnected) return { label: 'ATTENTION', level: 'attention' }
-    return { label: 'LIVE', level: 'current' }
+    return { label: 'DATA CURRENT', level: 'current' }
 }
 
 export function compactRetrievalTime(iso, now = Date.now()) {

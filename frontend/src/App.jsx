@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { ARTCC_NAMES, TRACON_NAMES, FACILITY_NAMES, CONTROL_FACILITY_NAMES } from './facilityNames'
+import { ARTCC_NAMES, TRACON_NAMES, FACILITY_NAMES, CONTROL_FACILITY_NAMES, airportName } from './facilityNames'
 import Guide from './Guide'
 import { FEED_LABELS, feedHealth, dashboardStatus, compactRetrievalTime } from './feedStatus'
 import { filterAirportOperations, filterRestrictions, matchingReroutes, searchTokens } from './dashboardSearch'
+import { summarizeDelayReason, summarizeTmiReason } from './reasonFormatting'
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -39,14 +40,6 @@ function rerouteTypeLabel(requirement) {
     if (requirement === 'ROUTE RMD') return 'Recommended route'
     if (requirement === 'FCA RQD') return 'Flow constrained area'
     return 'Route advisory'
-}
-
-// Resolve a searched code (e.g. "ATL" or "KATL") to a friendly airport name, if known.
-function lookupAirportName(query) {
-    if (!/^[A-Z]{3,4}$/.test(query)) return null
-    const icao = query.length === 4 ? query.slice(1) : query
-    const name = FACILITY_NAMES[icao]
-    return name ? name.replace(/ (Tower|TRACAB)$/, '') : null
 }
 
 function fmtRemaining(iso) {
@@ -184,20 +177,6 @@ function describe(tmi) {
     }
 }
 
-function summarizeTmiReason(reason) {
-    const value = reason.replace(/\s+/g, ' ').trim().replace(/^(OTHER\s+)+/i, '')
-    if (/\bSTAFFING\b/i.test(value)) return 'Due to staffing'
-    if (/^MILITARY OPS$/i.test(value)) return 'Due to military operations'
-    const weatherMatch = value.match(/^WX\s*:\s*(.+)$/i) || value.match(/^WX\s+(.+)$/i)
-    if (weatherMatch) return `Due to ${weatherMatch[1].toLowerCase()}`
-    const volumeMatch = value.match(/^VOL\s*:\s*(.+)$/i) || value.match(/^VOL\s+(.+)$/i)
-    if (volumeMatch && /^VOLUME$/i.test(volumeMatch[1].trim())) return 'Due to volume'
-    if (volumeMatch) return `Due to volume: ${volumeMatch[1].replace(/[-_]+/g, ' ').toLowerCase()}`
-    const reasonMatch = value.match(/^REASON\s+(.+)$/i)
-    if (reasonMatch) return `Due to ${reasonMatch[1].toLowerCase()}`
-    return `Due to ${value.replace(/[-_]+/g, ' ').toLowerCase()}`
-}
-
 const COMMON_DESCRIPTION_WORDS = new Set([
     'A', 'ACTIVE', 'AIRBORNE', 'AN', 'AND', 'APPROVAL', 'ARRIVALS', 'AS', 'AT', 'BEHIND',
     'BECAUSE', 'BY', 'CLOSED', 'CLOSURE', 'CLEARANCE', 'DEPARTURES', 'EAST', 'EFFECT',
@@ -212,9 +191,16 @@ const AVIATION_TERM_LABELS = {
 }
 
 function locationLabel(code) {
-    return CONTROL_FACILITY_NAMES[code]
-    ? <span className="center-label"><strong>{CONTROL_FACILITY_NAMES[code]}</strong><small>{code}</small></span>
-        : code.replace(/^K/, '')
+    const controlFacilityName = CONTROL_FACILITY_NAMES[code]
+    if (controlFacilityName) {
+        return <span className="center-label"><strong>{controlFacilityName}</strong><small>{code}</small></span>
+    }
+
+    const label = code.replace(/^[KC](?=[A-Z]{3}$)/, '')
+    const name = airportName(code)
+    return name
+        ? <span className="airport-code__tooltip" title={name} data-tooltip={name} tabIndex={0} aria-label={`${label}, ${name}`}>{label}</span>
+        : label
 }
 
 function highlightAviationTerms(text) {
@@ -343,19 +329,6 @@ function TimeBubble({ tmi }) {
     )
 }
 
-function summarizeDelayReason(reason) {
-    const value = (reason || '').trim()
-    if (!value) return 'reason not posted'
-    if (/\bSTAFFING\b/i.test(value)) return 'Due to staffing'
-    if (/^TM Initiatives:(?:SWAP|MIT):WX$/i.test(value)) return 'Due to weather'
-    const weatherMatch = value.match(/^WX:(.+)$/i)
-    if (weatherMatch) return `Due to ${weatherMatch[1].trim().toLowerCase()}`
-    if (/^RWY:\s*DISABLED AIRCRAFT$/i.test(value)) return 'Due to a disabled aircraft on the runway'
-    if (/^RWY:CONSTRUCTION$/i.test(value)) return 'Due to runway construction'
-    if (/^VOL:\s*VOLUME$/i.test(value)) return 'Due to volume'
-    return `Due to ${value.replace(/^TM Initiatives:/i, '').trim().toLowerCase()}`
-}
-
 function scrollSectionToTop(sectionRef) {
     sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
@@ -389,7 +362,9 @@ function renderScope(scopeInput) {
     return (
         <>
             {tokens.map((part, index) => {
-                const centerName = CONTROL_FACILITY_NAMES[part] || (FACILITY_NAMES[part] ? FACILITY_NAMES[part].replace(/ (Tower|TRACAB)$/, '') : null)
+                const centerName = CONTROL_FACILITY_NAMES[part]
+                    || (FACILITY_NAMES[part] ? FACILITY_NAMES[part].replace(/ (Tower|TRACAB)$/, '') : null)
+                    || airportName(part)
                 if (centerName) {
                     return (
                         <strong
@@ -439,7 +414,7 @@ function AirportDelays({ operations, autoExpand }) {
                             const scopeVal = item.scope || item.simpleScope || item.departureScope || item.includedFacilities || item.includedFlights
                             return (
                                 <div className="airport-operation" key={`stop-${item.airport}`}>
-                                    <strong>{item.airport}</strong>
+                                    <strong className="airport-code">{locationLabel(item.airport)}</strong>
                                     <div className="airport-operation__info">
                                         <span>Due to {item.reason ? item.reason.toLowerCase() : 'reason not posted'}</span>
                                         {scopeVal && (
@@ -465,7 +440,7 @@ function AirportDelays({ operations, autoExpand }) {
                             const scopeVal = item.scope || item.simpleScope || item.departureScope || item.includedFacilities || item.includedFlights
                             return (
                                 <div className="airport-operation" key={`gdp-${item.airport}`}>
-                                    <strong>{item.airport}</strong>
+                                    <strong className="airport-code">{locationLabel(item.airport)}</strong>
                                     <div className="airport-operation__info">
                                         <span>{summarizeDelayReason(item.reason)}{item.comments ? ` · ${item.comments}` : ''}</span>
                                         {scopeVal && (
@@ -489,7 +464,7 @@ function AirportDelays({ operations, autoExpand }) {
                         <h3>Posted departure delays <strong>{departureDelays.length}</strong></h3>
                         {departureDelays.map(item => (
                             <div className="airport-operation" key={`departure-${item.airport}`}>
-                                <strong>{item.airport}</strong>
+                                <strong className="airport-code">{locationLabel(item.airport)}</strong>
                                 <div className="airport-operation__info">
                                     <span>{summarizeDelayReason(item.reason)}</span>
                                     <div className="airport-operation__metrics">
@@ -786,10 +761,9 @@ function FeedStatus({ entries, swimStatusKnown, swimConnected, hasSnapshot, now 
     return (
         <div className="feed-status">
             <div className="feed-status__body">
-                {!swimStatusKnown && <p className="feed-status__note">{hasSnapshot ? 'Disconnected; showing last known data and status.' : 'Waiting for data.'}</p>}
+                {!swimStatusKnown && <p className="feed-status__note">{hasSnapshot ? 'Disconnected; showing last-known data.' : 'Waiting for data.'}</p>}
                 {swimStatusKnown && !swimConnected && <p className="feed-status__note feed-status__warning">SWIM disconnected; live updates unavailable.</p>}
-                <p className="feed-status__note">Feeds are stale if a source is 10 minutes old or a refresh fails. Times show the oldest source retrieval.</p>
-                <p className="feed-status__note">SWIM is event-driven; a connection does not guarantee current or complete data.</p>
+                <p className="feed-status__note">Stale means a source is 10+ min old or a refresh failed. Time is the oldest source retrieval. SWIM connection doesn't guarantee fresh data.</p>
                 <ul className="feed-status__list">
                     {entries.map(({ name, label, feed, health }) => (
                         <li key={name}>
@@ -993,16 +967,6 @@ export default function App() {
 
     return (
         <div className="app-shell">
-            {/* Header */}
-            <header className="topbar">
-                <div className="topbar__inner">
-                    <button className={`header-status header-status--${status.level}`} type="button" aria-label={`Data status: ${status.label}`} aria-haspopup="dialog" aria-controls="feed-status-dialog" onClick={() => feedDialogRef.current?.showModal()}>
-                        <span className="header-status__dot" aria-hidden="true" />
-                        {status.label}
-                    </button>
-                </div>
-            </header>
-
             <dialog ref={feedDialogRef} className="feed-dialog" id="feed-status-dialog" aria-labelledby="feed-status-heading" onKeyDown={event => {
                 if (event.key === 'Escape') {
                     event.preventDefault()
@@ -1023,6 +987,10 @@ export default function App() {
                         <h1>In Trail</h1>
                         <p className="intro__copy">FAA airport delays, route advisories, and active or proposed traffic restrictions.</p>
                     </div>
+                    <button className={`feed-status-trigger feed-status-trigger--${status.level}`} type="button" aria-label={`Data status: ${status.label}`} aria-haspopup="dialog" aria-controls="feed-status-dialog" onClick={() => feedDialogRef.current?.showModal()}>
+                        <span className="feed-status-trigger__dot" aria-hidden="true" />
+                        {status.label}
+                    </button>
                 </section>
                 {/* Search */}
                 <label className="search-box">
@@ -1068,7 +1036,7 @@ export default function App() {
                             {!hasSnapshot
                                 ? 'Waiting for dashboard data…'
                                 : hasSearch
-                                        ? <>No matching airport delays, restrictions, or route advisories for <strong>{lookupAirportName(q) || q}</strong>. Check feed status for completeness.</>
+                                        ? <>No matching airport delays, restrictions, or route advisories for <strong>{airportName(q) || q}</strong>. Check feed status for completeness.</>
                                         : 'No airport delays, restrictions, or route advisories to display. Check feed status for completeness.'
                             }
                         </p>

@@ -6,6 +6,7 @@ export const ARTCC_NAMES = {
     ZMP: 'Minneapolis Center', ZME: 'Memphis Center', ZNY: 'New York Center',
     ZOB: 'Cleveland Center', ZFW: 'Ft Worth Center', ZHU: 'Houston Center',
     ZLC: 'Salt Lake Center', ZDC: 'Washington Center', ZSE: 'Seattle Center',
+    ZMO: 'Monterrey Center',
 }
 
 export const TRACON_NAMES = {
@@ -31,3 +32,29 @@ const COMBINED_NAMES = {
 
 export const FACILITY_NAMES = { ...ARTCC_NAMES, ...TRACON_NAMES, ...ATCT_NAMES, ...COMBINED_NAMES }
 export const CONTROL_FACILITY_NAMES = { ...ARTCC_NAMES, ...TRACON_NAMES, ...COMBINED_NAMES }
+
+export const CANADIAN_AIRPORT_NAMES = {
+    YVR: 'Vancouver International Airport', YYC: 'Calgary International Airport',
+    YEG: 'Edmonton International Airport', YWG: 'Winnipeg International Airport',
+    YYZ: 'Toronto Pearson International Airport', YTZ: 'Billy Bishop Toronto City Airport',
+    YUL: 'Montreal-Trudeau International Airport', YOW: 'Ottawa Macdonald-Cartier International Airport',
+    YHZ: 'Halifax Stanfield International Airport', YQB: 'Quebec City Jean Lesage International Airport',
+    YYJ: 'Victoria International Airport', YXE: 'Saskatoon John G. Diefenbaker International Airport',
+    YQR: 'Regina International Airport', YHM: 'John C. Munro Hamilton International Airport',
+    YKF: 'Region of Waterloo International Airport', YXX: 'Abbotsford International Airport',
+    YLW: 'Kelowna International Airport', YYT: "St. John's International Airport",
+    YYG: 'Charlottetown Airport', YQX: 'Gander International Airport',
+    YFC: 'Fredericton International Airport', YSJ: 'Saint John Airport',
+    YQT: 'Thunder Bay International Airport', YZF: 'Yellowknife Airport',
+    YFB: 'Iqaluit Airport', YXS: 'Prince George Airport',
+    YMM: 'Fort McMurray International Airport', YQG: 'Windsor International Airport',
+    YQM: 'Greater Moncton International Airport', YQY: 'Sydney Airport',
+    YTS: 'Timmins Airport', YAM: 'Sault Ste. Marie Airport',
+}
+
+export function airportName(code) {
+    if (!/^[A-Z]{3,4}$/.test(code)) return null
+    const iataCode = code.length === 4 ? code.slice(1) : code
+    const name = CANADIAN_AIRPORT_NAMES[iataCode] || FACILITY_NAMES[iataCode]
+    return name ? name.replace(/ (Tower|TRACAB)$/, '') : null
+}
