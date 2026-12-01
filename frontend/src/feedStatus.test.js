@@ -20,7 +20,7 @@ test('header distinguishes disconnected dashboard, loading, feed failures and SW
     assert.deepEqual(dashboardStatus(true, false, false, 5), { label: 'LOADING', level: 'waiting' })
     assert.deepEqual(dashboardStatus(true, true, true, 1), { label: 'ATTENTION', level: 'attention' })
     assert.deepEqual(dashboardStatus(true, true, false, 0), { label: 'ATTENTION', level: 'attention' })
-    assert.deepEqual(dashboardStatus(true, true, true, 0), { label: 'LIVE', level: 'current' })
+    assert.deepEqual(dashboardStatus(true, true, true, 0), { label: 'DATA CURRENT', level: 'current' })
 })
 
 test('retrieval times stay compact without hiding an older date', () => {
