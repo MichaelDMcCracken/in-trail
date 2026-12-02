@@ -301,7 +301,7 @@ function TMIRow({ tmi, style }) {
 
             {/* Time */}
             {hasTime && (
-                <TimeBubble tmi={tmi} />
+                <TimeDetails tmi={tmi} />
             )}
 
             {/* Reason chip */}
@@ -314,15 +314,22 @@ function TMIRow({ tmi, style }) {
     )
 }
 
-function TimeBubble({ tmi }) {
+function TimeDetails({ tmi }) {
+    if (!tmi.untilFurtherNotice && !tmi.startTime && !tmi.endTime) return null
+
     return (
-        <span className="time-bubble">
+        <span className="time-details">
             {tmi.untilFurtherNotice
-                ? <span className="time-bubble__ufn">UNTIL FURTHER NOTICE</span>
+                ? <span className="time-details__notice">Until further notice</span>
                 : <>
-                    {tmi.startTime && <span style={{ gridColumn: 1 }}><small>START</small><strong>{fmtTime(tmi.startTime)}</strong></span>}
-                    {tmi.endTime && <span style={{ gridColumn: 2 }}><small>END</small><strong>{fmtEndTime(tmi.endTime)}</strong></span>}
-                    {tmi.endTime && <em style={{ gridColumn: 3 }}>{fmtRemaining(tmi.endTime)}</em>}
+                    {tmi.endTime && <strong className="time-details__remaining">{fmtRemaining(tmi.endTime)}</strong>}
+                    <span className="time-details__range">
+                        {tmi.startTime && tmi.endTime
+                            ? `${fmtTime(tmi.startTime)}–${fmtEndTime(tmi.endTime)}`
+                            : tmi.startTime
+                                ? `Starts ${fmtTime(tmi.startTime)}`
+                                : `Ends ${fmtEndTime(tmi.endTime)}`}
+                    </span>
                 </>
             }
         </span>
@@ -647,7 +654,7 @@ function ClosureRow({ aerodrome, closures }) {
                 }
                 {c.source !== 'OPS_PLAN' && c.name && c.name !== 'Airport closed' ? ` — ${c.name.trim()}` : ''}
             </span>
-            <TimeBubble tmi={c} />
+            <TimeDetails tmi={c} />
         </div>
     ))
 }
