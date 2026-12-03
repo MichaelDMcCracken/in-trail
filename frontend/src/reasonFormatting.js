@@ -23,6 +23,8 @@ export function summarizeDelayReason(reason) {
     if (/^RWY:\s*DISABLED AIRCRAFT$/i.test(value)) return 'Due to a disabled aircraft on the runway'
     if (/^RWY:CONSTRUCTION$/i.test(value)) return 'Due to runway construction'
     if (/^VOL:\s*VOLUME$/i.test(value)) return 'Due to volume'
+    if (/^(?:TM Initiatives:)?MIT:\s*VOL$/i.test(value)) return 'Due to volume'
+    if (/^(?:TM Initiatives:)?ESP:\s*VOL$/i.test(value)) return 'Due to volume'
     if (/^VOL\s*:\s*COMPACTED\s+DEMAND$/i.test(value)) return 'Due to compacted demand'
     return `Due to ${value.replace(/^TM Initiatives:/i, '').trim().toLowerCase()}`
 }

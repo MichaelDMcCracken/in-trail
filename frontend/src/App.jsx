@@ -52,11 +52,11 @@ function fmtRemaining(iso) {
         const days = Math.floor(mins / (24 * 60))
         const months = Math.floor(days / 30)
         const remainingDays = days % 30
-        if (months > 0) return `${months} mo${months === 1 ? '' : 's'}${remainingDays ? ` ${remainingDays} day${remainingDays === 1 ? '' : 's'}` : ''} remaining`
-        return `${days} day${days === 1 ? '' : 's'} remaining`
+        if (months > 0) return `${months}mo${remainingDays ? ` ${remainingDays}d` : ''} remaining`
+        return `${days}d remaining`
     }
-    if (hrs > 0) return `${hrs} hr${hrs === 1 ? '' : 's'} ${remainingMins} min remaining`
-    return `${remainingMins} min remaining`
+    if (hrs > 0) return `${hrs}h${remainingMins}m remaining`
+    return `${remainingMins}m remaining`
 }
 
 function fmtEndTime(iso) {
